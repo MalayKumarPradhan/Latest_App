@@ -20,6 +20,7 @@ import SeatSelectionScreen from '../screens/SeatSelectionScreen';
 import SyncScreen from '../screens/SyncScreen';
 import ReservationManagementScreen from '../screens/ReservationManagementScreen';
 import UserRoleManagementScreen from '../screens/UserRoleManagementScreen';
+import ConductorManagementScreen from '../screens/ConductorManagementScreen';
 import LocationManagementScreen from '../screens/LocationManagementScreen';
 import BusManagementScreen from '../screens/BusManagementScreen';
 import ScheduleManagementScreen from '../screens/ScheduleManagementScreen';
@@ -83,6 +84,13 @@ function CustomDrawerContent(props) {
             label="Manage reservations"
             icon={({ color, size }) => <Ionicons name="clipboard-outline" size={size} color={color} />}
             onPress={() => navigation.navigate('MainFlow', { screen: 'ReservationManagement' })}
+          />
+        ) : null}
+        {['OperatorAdmin', 'SystemAdmin'].includes(user?.role) ? (
+          <DrawerItem
+            label="Manage conductors"
+            icon={({ color, size }) => <Ionicons name="people-circle-outline" size={size} color={color} />}
+            onPress={() => navigation.navigate('MainFlow', { screen: 'ConductorManagement' })}
           />
         ) : null}
         {isSystemAdmin ? (
@@ -181,6 +189,9 @@ function MainFlow() {
       )}
       {['OperatorAdmin', 'SystemAdmin'].includes(role) && (
         <Stack.Screen name="ReservationManagement" component={ReservationManagementScreen} />
+      )}
+      {['OperatorAdmin', 'SystemAdmin'].includes(role) && (
+        <Stack.Screen name="ConductorManagement" component={ConductorManagementScreen} />
       )}
       {role === 'SystemAdmin' && (
         <Stack.Screen name="UserRoleManagement" component={UserRoleManagementScreen} />

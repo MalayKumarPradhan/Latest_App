@@ -22,6 +22,7 @@ import {
 } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ViewModeToggle from '../components/ViewModeToggle';
 import { fetchBusOptions, fetchScheduleDetails } from '../services/api';
 
 const SEATING_FILTERS = ['AC', 'Non-AC', 'Sleeper', 'Seater', 'Semi-Sleeper'];
@@ -69,6 +70,7 @@ function FilterSection({ title, children }) {
 export default function BusListScreen({ navigation, route }) {
   const { source, destination, travelDate } = route.params || {};
   const [buses, setBuses] = useState([]);
+  const [viewMode, setViewMode] = useState('list');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [draftFilters, setDraftFilters] = useState(INITIAL_FILTERS);
   const [filterVisible, setFilterVisible] = useState(false);
@@ -536,10 +538,71 @@ export default function BusListScreen({ navigation, route }) {
           </Card>
         ) : (
           <>
-            <Text variant="titleMedium" style={styles.resultCount}>
-              {buses.length} {buses.length === 1 ? 'bus' : 'buses'} available
-            </Text>
-            {buses.map((bus) => (
+            <View style={styles.resultsHeader}>
+              <Text variant="titleMedium" style={styles.resultCount}>
+                {buses.length} {buses.length === 1 ? 'bus' : 'buses'} available
+              </Text>
+              <ViewModeToggle
+                mode={viewMode}
+                onToggle={() => setViewMode((current) => current === 'table' ? 'list' : 'table')}
+              />
+            </View>
+            {viewMode === 'table' ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator>
+                <View style={styles.busResultsTable}>
+                  <View style={[styles.busResultsRow, styles.busResultsHeader]}>
+                    <Text style={[styles.busResultsCell, styles.busResultsBus]}>Bus / operator</Text>
+                    <Text style={[styles.busResultsCell, styles.busResultsRoute]}>Route</Text>
+                    <Text style={[styles.busResultsCell, styles.busResultsTime]}>Departure / arrival</Text>
+                    <Text style={[styles.busResultsCell, styles.busResultsFare]}>Fare</Text>
+                    <Text style={[styles.busResultsCell, styles.busResultsSeats]}>Seats</Text>
+                    <Text style={[styles.busResultsCell, styles.busResultsActions]}>Actions</Text>
+                  </View>
+                  {buses.map((bus) => (
+                    <View key={bus.scheduleId || bus.id} style={styles.busResultsRow}>
+                      <View style={[styles.busResultsCell, styles.busResultsBus]}>
+                        <Text variant="titleSmall" style={styles.operator}>{bus.operator}</Text>
+                        <Text variant="bodySmall" style={styles.busNumber}>{bus.id} · {bus.type}</Text>
+                      </View>
+                      <Text style={[styles.busResultsCell, styles.busResultsRoute]}>
+                        {(bus.source || source || 'Origin')} → {(bus.destination || destination || 'Destination')}
+                      </Text>
+                      <View style={[styles.busResultsCell, styles.busResultsTime]}>
+                        <Text>{bus.departure || '--:--'} → {bus.arrival || '--:--'}</Text>
+                        <Text variant="bodySmall" style={styles.busNumber}>{bus.duration || 'Duration unavailable'}</Text>
+                      </View>
+                      <Text style={[styles.busResultsCell, styles.busResultsFare]}>
+                        ₹{Number(bus.price).toLocaleString('en-IN')}
+                      </Text>
+                      <Text style={[styles.busResultsCell, styles.busResultsSeats]}>
+                        {hasSeatAvailability(bus)
+                          ? (isFullyBooked(bus) ? 'Fully booked' : `${bus.seatsLeft} left`)
+                          : 'On request'}
+                      </Text>
+                      <View style={[styles.busResultsCell, styles.busResultsActions]}>
+                        <Button
+                          compact
+                          mode="outlined"
+                          icon="map-marker-path"
+                          onPress={() => loadFullRoute(bus)}
+                        >
+                          Route
+                        </Button>
+                        <Button
+                          compact
+                          mode="contained"
+                          icon="seat-passenger"
+                          onPress={() => selectBus(bus)}
+                          disabled={isFullyBooked(bus)}
+                        >
+                          {isFullyBooked(bus) ? 'Full' : 'Choose seats'}
+                        </Button>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </ScrollView>
+            ) : buses.map((bus) => (
               <Card key={bus.scheduleId || bus.id} style={styles.busCard} mode="elevated">
                 <Card.Content>
                   <View style={styles.busHeader}>
@@ -900,6 +963,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 12,
   },
+  resultsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  busResultsTable: { backgroundColor: '#FFFBFE', borderWidth: 1, borderColor: '#E7E0EC', borderRadius: 12, overflow: 'hidden' },
+  busResultsRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7E0EC' },
+  busResultsHeader: { backgroundColor: '#F3F0F7' },
+  busResultsCell: { paddingHorizontal: 10, paddingVertical: 12, justifyContent: 'center', color: '#49454F' },
+  busResultsBus: { width: 180 },
+  busResultsRoute: { width: 190 },
+  busResultsTime: { width: 190 },
+  busResultsFare: { width: 110 },
+  busResultsSeats: { width: 125 },
+  busResultsActions: { width: 270, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
   busCard: {
     borderRadius: 22,
     backgroundColor: '#FFFBFE',

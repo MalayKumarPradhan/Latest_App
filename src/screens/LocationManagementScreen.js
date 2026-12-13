@@ -14,6 +14,7 @@ import {
 } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import ViewModeToggle from '../components/ViewModeToggle';
 import {
   createManagedLocation,
   deactivateManagedLocation,
@@ -67,6 +68,9 @@ export default function LocationManagementScreen({ navigation, route }) {
   const [routeFormVisible, setRouteFormVisible] = useState(false);
   const [routeSearchQuery, setRouteSearchQuery] = useState('');
   const [routeStatusFilter, setRouteStatusFilter] = useState('ALL');
+  const [locationViewMode, setLocationViewMode] = useState('list');
+  const [routeViewMode, setRouteViewMode] = useState('list');
+  const [waypointViewMode, setWaypointViewMode] = useState('list');
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [waypoints, setWaypoints] = useState([]);
   const [routeLocations, setRouteLocations] = useState([]);
@@ -173,6 +177,8 @@ export default function LocationManagementScreen({ navigation, route }) {
 
   useEffect(() => {
     setActivePanel(route?.params?.panel === 'routes' ? 'routes' : 'locations');
+    setRouteFormVisible(false);
+    setRouteCityMenuTarget(null);
   }, [route?.params?.panel]);
 
   useFocusEffect(useCallback(() => {
@@ -704,7 +710,13 @@ export default function LocationManagementScreen({ navigation, route }) {
           </Card.Content>
         </Card>
 
-        <Text variant="titleLarge" style={styles.listTitle}>Location directory</Text>
+        <View style={styles.resultsHeader}>
+          <Text variant="titleLarge" style={styles.listTitle}>Location directory</Text>
+          <ViewModeToggle
+            mode={locationViewMode}
+            onToggle={() => setLocationViewMode((current) => current === 'table' ? 'list' : 'table')}
+          />
+        </View>
         <View style={styles.searchRow}>
           <TextInput
             label="Search name, district, or PIN code"
@@ -750,7 +762,7 @@ export default function LocationManagementScreen({ navigation, route }) {
             <ActivityIndicator size="large" color="#6750A4" />
             <Text variant="bodyMedium" style={styles.subtitle}>Loading locations…</Text>
           </View>
-        ) : locations.length ? locations.map((location) => (
+        ) : locations.length ? locationViewMode === 'list' ? locations.map((location) => (
           <Card key={location.locationId} style={styles.locationCard}>
             <Card.Content>
               <View style={styles.locationHeader}>
@@ -785,6 +797,58 @@ export default function LocationManagementScreen({ navigation, route }) {
             </Card.Content>
           </Card>
         )) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator>
+            <View style={styles.locationDirectoryTable}>
+              <View style={[styles.locationTableRow, styles.locationTableHeader]}>
+                <Text style={[styles.locationTableCell, styles.locationTableName]}>Location</Text>
+                <Text style={[styles.locationTableCell, styles.locationTableCity]}>City / district</Text>
+                <Text style={[styles.locationTableCell, styles.locationTableCoordinates]}>Coordinates</Text>
+                <Text style={[styles.locationTableCell, styles.locationTableStatus]}>Status</Text>
+                <Text style={[styles.locationTableCell, styles.locationTableActions]}>Actions</Text>
+              </View>
+              {locations.map((location) => (
+                <View key={location.locationId} style={styles.locationTableRow}>
+                  <View style={[styles.locationTableCell, styles.locationTableName]}>
+                    <Text variant="titleSmall" style={styles.locationName}>{location.locationName}</Text>
+                    <Text variant="bodySmall" style={styles.locationDetail}>
+                      {location.shortCode || location.pincode || ''}
+                    </Text>
+                  </View>
+                  <View style={[styles.locationTableCell, styles.locationTableCity]}>
+                    <Text variant="bodySmall">{location.cityName}</Text>
+                    <Text variant="bodySmall" style={styles.locationDetail}>{location.district}, {location.state}</Text>
+                  </View>
+                  <Text style={[styles.locationTableCell, styles.locationTableCoordinates]}>
+                    {Number(location.latitude).toFixed(6)}, {Number(location.longitude).toFixed(6)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.locationTableCell,
+                      styles.locationTableStatus,
+                      location.status === 'ACTIVE' ? styles.active : styles.inactive,
+                    ]}
+                  >
+                    {location.status}
+                  </Text>
+                  <View style={[styles.locationTableCell, styles.locationTableActions]}>
+                    <IconButton
+                      icon="pencil-outline"
+                      onPress={() => editLocation(location)}
+                      accessibilityLabel={`Edit ${location.locationName}`}
+                    />
+                    {location.status === 'ACTIVE' ? (
+                      <IconButton
+                        icon="delete-outline"
+                        onPress={() => deactivateLocation(location)}
+                        accessibilityLabel={`Deactivate ${location.locationName}`}
+                      />
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        ) : (
           <Card style={styles.locationCard}>
             <Card.Content><Text style={styles.subtitle}>No location records yet. Add the first one above.</Text></Card.Content>
           </Card>
@@ -823,6 +887,10 @@ export default function LocationManagementScreen({ navigation, route }) {
         <>
           <View style={styles.routeToolbar}>
             <Text variant="titleLarge" style={styles.listTitle}>Route directory</Text>
+            <ViewModeToggle
+              mode={routeViewMode}
+              onToggle={() => setRouteViewMode((current) => current === 'table' ? 'list' : 'table')}
+            />
             <Button
               mode="contained"
               icon="plus"
@@ -842,28 +910,6 @@ export default function LocationManagementScreen({ navigation, route }) {
             <Card style={styles.formCard}>
               <Card.Content>
                 <Text variant="titleMedium" style={styles.formTitle}>Create a bus route</Text>
-                <TextInput
-                  label="Route code"
-                  value={routeForm.routeCode}
-                  onChangeText={(routeCode) => setRouteForm((current) => ({ ...current, routeCode }))}
-                  mode="outlined"
-                  style={styles.input}
-                  autoCapitalize="characters"
-                />
-                <TextInput
-                  label="Route name"
-                  value={routeForm.routeName}
-                  onChangeText={(routeName) => setRouteForm((current) => ({ ...current, routeName }))}
-                  mode="outlined"
-                  style={styles.input}
-                />
-                <TextInput
-                  label="Category"
-                  value={routeForm.routeCategory}
-                  onChangeText={(routeCategory) => setRouteForm((current) => ({ ...current, routeCategory }))}
-                  mode="outlined"
-                  style={styles.input}
-                />
                 {['originCityId', 'destinationCityId'].map((field) => {
                   const selected = cities.find((city) => city.cityId === routeForm[field]);
                   const label = field === 'originCityId' ? 'Origin city' : 'Destination city';
@@ -897,6 +943,28 @@ export default function LocationManagementScreen({ navigation, route }) {
                     </Menu>
                   );
                 })}
+                <TextInput
+                  label="Route code"
+                  value={routeForm.routeCode}
+                  onChangeText={(routeCode) => setRouteForm((current) => ({ ...current, routeCode }))}
+                  mode="outlined"
+                  style={styles.input}
+                  autoCapitalize="characters"
+                />
+                <TextInput
+                  label="Route name"
+                  value={routeForm.routeName}
+                  onChangeText={(routeName) => setRouteForm((current) => ({ ...current, routeName }))}
+                  mode="outlined"
+                  style={styles.input}
+                />
+                <TextInput
+                  label="Category"
+                  value={routeForm.routeCategory}
+                  onChangeText={(routeCategory) => setRouteForm((current) => ({ ...current, routeCategory }))}
+                  mode="outlined"
+                  style={styles.input}
+                />
                 <View style={styles.formActions}>
                   <Button
                     mode="outlined"
@@ -955,7 +1023,7 @@ export default function LocationManagementScreen({ navigation, route }) {
                 </Text>
               </Card.Content>
             </Card>
-          ) : (
+          ) : routeViewMode === 'table' ? (
             <ScrollView horizontal showsHorizontalScrollIndicator>
               <View style={styles.routeTable}>
                 <View style={[styles.routeTableRow, styles.routeTableHeader]}>
@@ -1003,6 +1071,37 @@ export default function LocationManagementScreen({ navigation, route }) {
                 ))}
               </View>
             </ScrollView>
+          ) : (
+            <View>
+              {filteredRoutes.map((route) => (
+                <Card key={route.routeId} style={styles.locationCard}>
+                  <Card.Content>
+                    <View style={styles.locationHeader}>
+                      <View style={styles.locationCopy}>
+                        <Text variant="titleMedium" style={styles.locationName}>
+                          {route.routeCode} · {route.routeName}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.locationDetail}>
+                          {route.origin} → {route.destination}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.locationDetail}>{route.routeCategory}</Text>
+                        <Text variant="labelSmall" style={route.isActive ? styles.active : styles.inactive}>
+                          {route.isActive ? 'Active' : 'Inactive'}
+                        </Text>
+                      </View>
+                      <Button
+                        mode="outlined"
+                        compact
+                        onPress={() => selectManagedRoute(route)}
+                        disabled={loading || saving}
+                      >
+                        Manage stops
+                      </Button>
+                    </View>
+                  </Card.Content>
+                </Card>
+              ))}
+            </View>
           )}
 
           {selectedRoute ? (
@@ -1130,12 +1229,18 @@ export default function LocationManagementScreen({ navigation, route }) {
                 </Card.Content>
               </Card>
 
-              <Text variant="titleLarge" style={styles.listTitle}>Current route path</Text>
+              <View style={styles.resultsHeader}>
+                <Text variant="titleLarge" style={styles.listTitle}>Current route path</Text>
+                <ViewModeToggle
+                  mode={waypointViewMode}
+                  onToggle={() => setWaypointViewMode((current) => current === 'table' ? 'list' : 'table')}
+                />
+              </View>
               {!waypoints.length ? (
                 <Card style={styles.locationCard}>
                   <Card.Content><Text style={styles.subtitle}>This route has no stops yet.</Text></Card.Content>
                 </Card>
-              ) : waypoints.map((waypoint, index) => (
+              ) : waypointViewMode === 'list' ? waypoints.map((waypoint, index) => (
                 <Card key={waypoint.stopId} style={styles.locationCard}>
                   <Card.Content>
                     <View style={styles.locationHeader}>
@@ -1183,7 +1288,67 @@ export default function LocationManagementScreen({ navigation, route }) {
                     </View>
                   </Card.Content>
                 </Card>
-              ))}
+              )) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator>
+                  <View style={styles.routeTable}>
+                    <View style={[styles.routeTableRow, styles.routeTableHeader]}>
+                      <Text style={[styles.routeTableCell, styles.stopSequenceColumn]}>Order</Text>
+                      <Text style={[styles.routeTableCell, styles.stopLocationColumn]}>Location</Text>
+                      <Text style={[styles.routeTableCell, styles.stopCityColumn]}>City / district</Text>
+                      <Text style={[styles.routeTableCell, styles.stopDistanceColumn]}>Distance</Text>
+                      <Text style={[styles.routeTableCell, styles.stopHaltColumn]}>Halt</Text>
+                      <Text style={[styles.routeTableCell, styles.stopActionsColumn]}>Actions</Text>
+                    </View>
+                    {waypoints.map((waypoint, index) => (
+                      <View key={waypoint.stopId} style={styles.routeTableRow}>
+                        <Text style={[styles.routeTableCell, styles.stopSequenceColumn]}>
+                          {waypoint.sequence} · {waypoint.stopType}
+                        </Text>
+                        <Text style={[styles.routeTableCell, styles.stopLocationColumn, styles.routeTableText]}>
+                          {waypoint.locationName}
+                        </Text>
+                        <Text style={[styles.routeTableCell, styles.stopCityColumn, styles.routeTableText]}>
+                          {waypoint.cityName} · {waypoint.district || '—'}
+                        </Text>
+                        <Text style={[styles.routeTableCell, styles.stopDistanceColumn, styles.routeTableText]}>
+                          {Number(waypoint.distanceFromSourceKm || 0).toFixed(2)} km
+                        </Text>
+                        <Text style={[styles.routeTableCell, styles.stopHaltColumn, styles.routeTableText]}>
+                          {waypoint.expectedHaltMinutes || 0} min
+                        </Text>
+                        <View style={[styles.routeTableCell, styles.stopActionsColumn, styles.waypointTableActions]}>
+                          <IconButton
+                            icon="arrow-up"
+                            onPress={() => moveWaypoint(index, -1)}
+                            disabled={index === 0 || waypoint.stopType === 'SOURCE' ||
+                              waypoints[index - 1]?.stopType === 'DESTINATION'}
+                            accessibilityLabel={`Move ${waypoint.locationName} up`}
+                          />
+                          <IconButton
+                            icon="arrow-down"
+                            onPress={() => moveWaypoint(index, 1)}
+                            disabled={index === waypoints.length - 1 ||
+                              waypoint.stopType === 'DESTINATION' || waypoints[index + 1]?.stopType === 'SOURCE'}
+                            accessibilityLabel={`Move ${waypoint.locationName} down`}
+                          />
+                          <IconButton
+                            icon="pencil-outline"
+                            onPress={() => editRouteWaypoint(waypoint)}
+                            disabled={selectedRoute.hasSchedules}
+                            accessibilityLabel={`Edit ${waypoint.locationName}`}
+                          />
+                          <IconButton
+                            icon="delete-outline"
+                            onPress={() => removeRouteWaypoint(waypoint)}
+                            disabled={selectedRoute.hasSchedules && !waypoint.isDraftNew}
+                            accessibilityLabel={`Remove ${waypoint.locationName}`}
+                          />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              )}
               {selectedRoute.hasSchedules && selectedRoute.hasDraft ? (
                 <Button
                   mode="contained"
@@ -1232,6 +1397,7 @@ const styles = StyleSheet.create({
   coordinateInput: { flex: 1 },
   statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 4 },
   formActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
+  resultsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
   listTitle: { color: '#1D1B20', fontWeight: '700', marginBottom: 12 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   searchInput: { flex: 1, backgroundColor: '#FFFBFE' },
@@ -1253,12 +1419,34 @@ const styles = StyleSheet.create({
   routeTableHeader: { backgroundColor: '#F3F4F8', borderBottomWidth: 2 },
   routeTableCell: { paddingHorizontal: 10, paddingVertical: 10, justifyContent: 'center' },
   routeTableText: { color: '#49454F' },
+  locationDirectoryTable: {
+    backgroundColor: '#FFFBFE',
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E7E0EC',
+  },
+  locationTableRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#E7E0EC' },
+  locationTableHeader: { backgroundColor: '#F3F4F8', borderBottomWidth: 2 },
+  locationTableCell: { paddingHorizontal: 10, paddingVertical: 10, justifyContent: 'center' },
+  locationTableName: { width: 190 },
+  locationTableCity: { width: 180 },
+  locationTableCoordinates: { width: 210, color: '#49454F' },
+  locationTableStatus: { width: 100, textAlign: 'center' },
+  locationTableActions: { width: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   routeCodeColumn: { width: 110 },
   routeNameColumn: { width: 170 },
   routeCategoryColumn: { width: 125 },
   routeCityColumn: { width: 150 },
   routeStatusColumn: { width: 100, alignItems: 'center' },
   routeActionColumn: { width: 150, alignItems: 'center' },
+  stopSequenceColumn: { width: 110 },
+  stopLocationColumn: { width: 170 },
+  stopCityColumn: { width: 190 },
+  stopDistanceColumn: { width: 110 },
+  stopHaltColumn: { width: 90 },
+  stopActionsColumn: { width: 210 },
+  waypointTableActions: { flexDirection: 'row', alignItems: 'center' },
   pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   pageLabel: { color: '#625B71', textAlign: 'center' },
   locationCard: { borderRadius: 16, backgroundColor: '#FFFBFE', marginBottom: 12 },

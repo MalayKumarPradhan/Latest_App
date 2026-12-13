@@ -6,6 +6,7 @@ import { Button, Card, IconButton, Menu, RadioButton, Switch, Text, TextInput } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
+import ViewModeToggle from '../components/ViewModeToggle';
 import {
   createManagedBus,
   fetchManagedBuses,
@@ -55,6 +56,7 @@ export default function BusManagementScreen({ navigation }) {
   const [operatorFilter, setOperatorFilter] = useState('');
   const [busTypeFilter, setBusTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [viewMode, setViewMode] = useState('list');
   const [operatorMenuVisible, setOperatorMenuVisible] = useState(false);
   const [busTypeMenuVisible, setBusTypeMenuVisible] = useState(false);
   const [driverMenuVisible, setDriverMenuVisible] = useState(false);
@@ -432,20 +434,29 @@ export default function BusManagementScreen({ navigation }) {
 
         <View style={styles.listHeader}>
           <Text variant="titleLarge" style={styles.listTitle}>Bus records</Text>
-          <Button
-            mode="contained"
-            icon="plus"
-            onPress={openAddForm}
-            disabled={loading || saving}
-          >
-            Add new bus
-          </Button>
+          <View style={styles.listActions}>
+            <Button mode="outlined" icon="account-group-outline" onPress={() => navigation.navigate('ConductorManagement')}>
+              Manage conductors
+            </Button>
+            <ViewModeToggle
+              mode={viewMode}
+              onToggle={() => setViewMode((current) => current === 'table' ? 'list' : 'table')}
+            />
+            <Button
+              mode="contained"
+              icon="plus"
+              onPress={openAddForm}
+              disabled={loading || saving}
+            >
+              Add new bus
+            </Button>
+          </View>
         </View>
         {loading ? (
           <ActivityIndicator size="large" color="#6750A4" style={styles.loader} />
         ) : filteredBuses.length === 0 ? (
           <Card style={styles.emptyCard}><Card.Content><Text>No buses match the current filters.</Text></Card.Content></Card>
-        ) : (
+        ) : viewMode === 'table' ? (
           <ScrollView horizontal showsHorizontalScrollIndicator>
             <View style={styles.table}>
               <View style={[styles.tableRow, styles.tableHeader]}>
@@ -497,6 +508,46 @@ export default function BusManagementScreen({ navigation }) {
               ))}
             </View>
           </ScrollView>
+        ) : (
+          <View>
+            {filteredBuses.map((bus) => (
+              <Card key={bus.busId} style={styles.busListCard}>
+                <Card.Content>
+                  <View style={styles.busListHeader}>
+                    <View style={styles.busListCopy}>
+                      <Text variant="titleMedium" style={styles.sectionTitle}>{bus.busNumber}</Text>
+                      <Text variant="bodyMedium">{bus.operatorName}</Text>
+                      <Text variant="bodySmall" style={styles.tableText}>{bus.busType}</Text>
+                    </View>
+                    {bus.busImageUrl ? (
+                      <Image source={{ uri: bus.busImageUrl }} style={styles.busListImage} resizeMode="cover" />
+                    ) : (
+                      <View style={styles.tableImagePlaceholder}><Text variant="labelSmall">No image</Text></View>
+                    )}
+                  </View>
+                  <Text variant="bodySmall" style={styles.busListDetails}>
+                    Capacity {bus.totalCapacity} · {bus.seatRowCount || 0} rows ·
+                    {' '}{bus.seatsPerRowLeft} left / {bus.seatsPerRowRight} right
+                  </Text>
+                  <Text variant="labelSmall" style={[styles.status, bus.isActive ? styles.active : styles.inactive]}>
+                    {bus.isActive ? 'Active' : 'Inactive'}
+                  </Text>
+                  <View style={styles.busListActions}>
+                    <Button mode="outlined" compact icon="pencil-outline" onPress={() => editBus(bus)}>Edit</Button>
+                    <Button
+                      mode="text"
+                      compact
+                      onPress={() => toggleActive(bus)}
+                      loading={saving && editingId === null}
+                      textColor={bus.isActive ? '#B3261E' : '#166534'}
+                    >
+                      {bus.isActive ? 'Deactivate' : 'Activate'}
+                    </Button>
+                  </View>
+                </Card.Content>
+              </Card>
+            ))}
+          </View>
         )}
         </>
         )}
@@ -550,6 +601,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  listActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  busListCard: { backgroundColor: '#FFFBFE', borderRadius: 16, marginTop: 12 },
+  busListHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  busListCopy: { flex: 1 },
+  busListImage: { width: 76, height: 56, borderRadius: 8 },
+  busListDetails: { color: '#625B71', marginTop: 10 },
+  busListActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
   listTitle: { color: '#1D1B20', fontWeight: '700', marginVertical: 12 },
   loader: { marginVertical: 30 },
   emptyCard: { backgroundColor: '#FFFBFE', borderRadius: 16 },

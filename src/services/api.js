@@ -388,8 +388,8 @@ export async function cancelManagedReservation(bookingId, reason = '') {
   return api.post(`/admin/reservations/${bookingId}/cancel`, { reason: reason.trim() });
 }
 
-export async function fetchManagedUsers() {
-  const response = await api.get('/admin/users');
+export async function fetchManagedUsers(filters = {}) {
+  const response = await api.get('/admin/users', { params: filters });
   if (!Array.isArray(response.data)) {
     throw new Error('The user management service returned an invalid response.');
   }
@@ -404,6 +404,57 @@ export async function updateManagedUserRole(userId, role) {
     throw new Error('Choose a valid user role.');
   }
   return api.patch(`/admin/users/${userId}/role`, { role });
+}
+
+export async function updateManagedUserStatus(userId, payload) {
+  if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) {
+    throw new Error('A valid user is required.');
+  }
+  if (typeof payload?.isActive !== 'boolean' || typeof payload.reason !== 'string' ||
+    !payload.reason.trim() || payload.reason.trim().length > 250) {
+    throw new Error('Choose a status and provide a reason of 1-250 characters.');
+  }
+  return api.patch(`/admin/users/${userId}/status`, {
+    isActive: payload.isActive,
+    reason: payload.reason.trim(),
+  });
+}
+
+export async function fetchManagedConductors({ operatorId, systemAdmin = false } = {}) {
+  const response = await api.get(systemAdmin ? '/admin/conductors' : '/operator/conductors', {
+    params: operatorId ? { operatorId } : {},
+  });
+  if (!Array.isArray(response.data) || response.data.some((conductor) =>
+    !Number.isSafeInteger(Number(conductor.id)) ||
+    conductor.role !== 'Conductor' ||
+    typeof conductor.name !== 'string' ||
+    typeof conductor.isActive !== 'boolean'
+  )) {
+    throw new Error('The conductor management service returned an invalid response.');
+  }
+  return response.data;
+}
+
+export async function createManagedConductor(payload) {
+  return api.post('/operator/conductors', payload);
+}
+
+export async function updateManagedConductor(userId, payload) {
+  if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) {
+    throw new Error('A valid conductor is required.');
+  }
+  return api.patch(`/operator/conductors/${userId}`, payload);
+}
+
+export async function fetchConductorStatusHistory(userId) {
+  if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) {
+    throw new Error('A valid conductor is required.');
+  }
+  const response = await api.get(`/operator/conductors/${userId}/status-history`);
+  if (!Array.isArray(response.data)) {
+    throw new Error('The conductor status history service returned an invalid response.');
+  }
+  return response.data;
 }
 
 export async function syncBookingsApi(bookings) {

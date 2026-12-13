@@ -15,6 +15,7 @@ import { Button, Card, Chip, IconButton, Menu, SegmentedButtons, Text, TextInput
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
+import ViewModeToggle from '../components/ViewModeToggle';
 import { cancelManagedReservation, fetchManagedReservations } from '../services/api';
 
 const PAGE_SIZE = 10;
@@ -102,6 +103,7 @@ function ReservationTableRow({
 }) {
   const journey = formatJourneyDate(reservation.departureDate);
   const departure = departureState(reservation.departureDate, now);
+  const hasDeparted = departure?.label === 'Departed';
   return (
     <View style={styles.tableRow}>
       <Pressable
@@ -195,17 +197,24 @@ function ReservationTableRow({
           Seat map
         </Button>
         {reservation.status === 'Confirmed' ? (
-          <Button
-            mode="text"
-            textColor="#B3261E"
-            icon="close-circle-outline"
-            compact
-            onPress={() => onCancel(reservation)}
-            loading={cancelling}
-            disabled={Boolean(cancelling)}
-          >
-            Cancel
-          </Button>
+          <>
+            <Button
+              mode="text"
+              textColor="#B3261E"
+              icon="close-circle-outline"
+              compact
+              onPress={() => onCancel(reservation)}
+              loading={cancelling}
+              disabled={Boolean(cancelling) || hasDeparted}
+            >
+              Cancel
+            </Button>
+            {hasDeparted ? (
+              <Text accessibilityRole="alert" style={styles.cancellationWarning}>
+                Bus has departed. This booking cannot be cancelled.
+              </Text>
+            ) : null}
+          </>
         ) : null}
       </TableCell>
     </View>
@@ -239,6 +248,7 @@ export default function ReservationManagementScreen({ navigation }) {
   const [showBookedDatePicker, setShowBookedDatePicker] = useState(false);
   const [routeMenuVisible, setRouteMenuVisible] = useState(false);
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState('list');
   const [showScrollToTop, setShowScrollToTop] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [clockNow, setClockNow] = useState(Date.now());
@@ -321,6 +331,12 @@ export default function ReservationManagementScreen({ navigation }) {
   const confirmCancellation = async () => {
     if (!reservationToCancel) return;
     const reservation = reservationToCancel;
+    if (new Date(reservation.departureDate).getTime() <= Date.now()) {
+      setReservationToCancel(null);
+      setCancellationReason('');
+      setError('Bus has departed. This booking cannot be cancelled.');
+      return;
+    }
     setCancellingId(reservation.id);
     setError('');
     try {
@@ -835,38 +851,113 @@ export default function ReservationManagementScreen({ navigation }) {
           </Card>
         ) : (
           <>
-            <Text variant="labelSmall" style={styles.tableHint}>
-              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredReservations.length)}
-              {' '}of {filteredReservations.length} · Journey departure ascending · Search bus/operator, PNR, passenger, or seat · Double-click a row for details
-            </Text>
-            <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
-              <View style={styles.table}>
-                <View style={styles.tableRow}>
-                  <TableCell width={150} header>PNR / Schedule</TableCell>
-                  <TableCell width={150} header>Status</TableCell>
-                  <TableCell width={190} header>Operator / Bus</TableCell>
-                  <TableCell width={190} header>Route</TableCell>
-                  <TableCell width={175} header>Journey / Departure</TableCell>
-                  <TableCell width={175} header>Booking created</TableCell>
-                  <TableCell width={220} header>Seats / Passengers</TableCell>
-                  <TableCell width={120} header>Fare</TableCell>
-                  <TableCell width={155} header>Actions</TableCell>
+            <View style={styles.resultsHeader}>
+              <Text variant="labelSmall" style={styles.tableHint}>
+                Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredReservations.length)}
+                {' '}of {filteredReservations.length} · Journey departure ascending
+              </Text>
+              <ViewModeToggle
+                mode={viewMode}
+                onToggle={() => setViewMode((current) => current === 'table' ? 'list' : 'table')}
+              />
+            </View>
+            {viewMode === 'table' ? (
+              <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+                <View style={styles.table}>
+                  <View style={styles.tableRow}>
+                    <TableCell width={150} header>PNR / Schedule</TableCell>
+                    <TableCell width={150} header>Status</TableCell>
+                    <TableCell width={190} header>Operator / Bus</TableCell>
+                    <TableCell width={190} header>Route</TableCell>
+                    <TableCell width={175} header>Journey / Departure</TableCell>
+                    <TableCell width={175} header>Booking created</TableCell>
+                    <TableCell width={220} header>Seats / Passengers</TableCell>
+                    <TableCell width={120} header>Fare</TableCell>
+                    <TableCell width={155} header>Actions</TableCell>
+                  </View>
+                  {pagedReservations.map((reservation) => (
+                    <ReservationTableRow
+                      key={reservation.id}
+                      reservation={reservation}
+                      isSystemAdmin={user?.role === 'SystemAdmin'}
+                      now={clockNow}
+                      onRowPress={handleReservationRowPress}
+                      onDetails={openReservationDetails}
+                      onSeatMap={openSeatMap}
+                      onCancel={openCancellation}
+                      cancelling={cancellingId === reservation.id}
+                    />
+                  ))}
                 </View>
-                {pagedReservations.map((reservation) => (
-                  <ReservationTableRow
-                    key={reservation.id}
-                    reservation={reservation}
-                    isSystemAdmin={user?.role === 'SystemAdmin'}
-                    now={clockNow}
-                    onRowPress={handleReservationRowPress}
-                    onDetails={openReservationDetails}
-                    onSeatMap={openSeatMap}
-                    onCancel={openCancellation}
-                    cancelling={cancellingId === reservation.id}
-                  />
-                ))}
+              </ScrollView>
+            ) : (
+              <View>
+                {pagedReservations.map((reservation) => {
+                  const journey = formatJourneyDate(reservation.departureDate);
+                  const departure = departureState(reservation.departureDate, clockNow);
+                  const hasDeparted = departure?.label === 'Departed';
+                  return (
+                    <Card key={reservation.id} style={styles.reservationListCard}>
+                      <Card.Content>
+                        <View style={styles.reservationListHeader}>
+                          <View style={styles.reservationListCopy}>
+                            <Text variant="titleMedium" style={styles.tablePrimary}>{reservation.pnr}</Text>
+                            <Text variant="bodySmall" style={styles.tableMuted}>
+                              Schedule {reservation.scheduleId} · {reservation.operator} · Bus {reservation.busNumber}
+                            </Text>
+                          </View>
+                          <Text
+                            variant="labelMedium"
+                            style={[styles.status, reservation.status === 'Confirmed' ? styles.confirmed : styles.cancelled]}
+                          >
+                            {reservation.status}
+                          </Text>
+                        </View>
+                        <Text variant="bodyMedium" style={styles.tablePrimary}>{reservation.route}</Text>
+                        <Text variant="bodySmall" style={styles.tableMuted}>
+                          {journey.date} · Departure {journey.time}
+                          {departure ? ` · ${departure.label}` : ''}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.tableMuted}>
+                          Seats: {reservation.seats.length
+                            ? reservation.seats.map((seat) => `${seat.seatNumber} · ${seat.passengerName}`).join(', ')
+                            : 'No seats'}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.tableMuted}>
+                          Booked {formatDate(reservation.createdAt)} · ₹{Number(reservation.amount || 0).toFixed(2)}
+                        </Text>
+                        {reservation.status === 'Cancelled' && reservation.cancellationReason ? (
+                          <Text variant="bodySmall" style={styles.tableMuted}>
+                            Cancellation · {reservation.cancellationReason}
+                          </Text>
+                        ) : null}
+                        <View style={styles.reservationListActions}>
+                          <Button mode="text" icon="information-outline" compact onPress={() => openReservationDetails(reservation)}>
+                            Details
+                          </Button>
+                          <Button mode="text" icon="seat" compact onPress={() => openSeatMap(reservation)}>
+                            Seat map
+                          </Button>
+                          {reservation.status === 'Confirmed' ? (
+                            <Button
+                              mode="text"
+                              textColor="#B3261E"
+                              icon="close-circle-outline"
+                              compact
+                              onPress={() => openCancellation(reservation)}
+                              loading={cancellingId === reservation.id}
+                              disabled={Boolean(cancellingId === reservation.id) || hasDeparted}
+                            >
+                              Cancel
+                            </Button>
+                          ) : null}
+                        </View>
+                      </Card.Content>
+                    </Card>
+                  );
+                })}
               </View>
-            </ScrollView>
+            )}
             <View style={styles.paginationRow}>
               <View style={styles.pagination}>
                 <IconButton
@@ -1059,38 +1150,50 @@ export default function ReservationManagementScreen({ navigation }) {
                   </Text>
                 </>
               ) : null}
-              <Text variant="labelMedium" style={styles.reasonLabel}>Cancellation reason (optional)</Text>
-              <View style={styles.reasonOptions}>
-                {CANCELLATION_REASONS.map((reason) => (
-                  <Chip
-                    key={reason}
-                    selected={cancellationReason === reason}
-                    onPress={() => setCancellationReason(reason)}
-                  >
-                    {reason}
-                  </Chip>
-                ))}
-              </View>
-              <TextInput
-                label="Other reason"
-                value={cancellationReason}
-                onChangeText={setCancellationReason}
-                mode="outlined"
-                maxLength={250}
-                style={styles.reasonInput}
-              />
+              {reservationToCancel &&
+              departureState(reservationToCancel.departureDate, clockNow)?.label === 'Departed' ? (
+                <Text accessibilityRole="alert" style={styles.cancellationWarning}>
+                  Bus has departed. This booking cannot be cancelled.
+                </Text>
+              ) : (
+                <>
+                  <Text variant="labelMedium" style={styles.reasonLabel}>Cancellation reason (optional)</Text>
+                  <View style={styles.reasonOptions}>
+                    {CANCELLATION_REASONS.map((reason) => (
+                      <Chip
+                        key={reason}
+                        selected={cancellationReason === reason}
+                        onPress={() => setCancellationReason(reason)}
+                      >
+                        {reason}
+                      </Chip>
+                    ))}
+                  </View>
+                  <TextInput
+                    label="Other reason"
+                    value={cancellationReason}
+                    onChangeText={setCancellationReason}
+                    mode="outlined"
+                    maxLength={250}
+                    style={styles.reasonInput}
+                  />
+                </>
+              )}
             </Card.Content>
             <Card.Actions>
               <Button onPress={closeCancellation} disabled={Boolean(cancellingId)}>Keep booking</Button>
-              <Button
-                textColor="#B3261E"
-                icon="close-circle-outline"
-                onPress={confirmCancellation}
-                loading={Boolean(cancellingId)}
-                disabled={Boolean(cancellingId)}
-              >
-                Confirm cancellation
-              </Button>
+              {reservationToCancel &&
+              departureState(reservationToCancel.departureDate, clockNow)?.label !== 'Departed' ? (
+                <Button
+                  textColor="#B3261E"
+                  icon="close-circle-outline"
+                  onPress={confirmCancellation}
+                  loading={Boolean(cancellingId)}
+                  disabled={Boolean(cancellingId)}
+                >
+                  Confirm cancellation
+                </Button>
+              ) : null}
             </Card.Actions>
           </Card>
         </View>
@@ -1133,7 +1236,12 @@ const styles = StyleSheet.create({
   activeFilters: { marginTop: 15, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E7E0EC', paddingTop: 12 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   filterChip: { maxWidth: '100%', backgroundColor: '#F3F0FA' },
+  resultsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
   tableHint: { color: '#625B71', marginTop: 16, marginBottom: 6 },
+  reservationListCard: { backgroundColor: '#FFFBFE', borderRadius: 16, marginTop: 12 },
+  reservationListHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  reservationListCopy: { flex: 1 },
+  reservationListActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 4, marginTop: 8 },
   table: { backgroundColor: '#FFFBFE', borderWidth: 1, borderColor: '#E7E0EC', borderRadius: 12, overflow: 'hidden' },
   tableRow: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D9D3E0' },
   tableDataCells: { flexDirection: 'row' },
@@ -1159,6 +1267,7 @@ const styles = StyleSheet.create({
   journeyLabel: { color: '#3F2B70' },
   departingSoon: { color: '#B45309', marginTop: 4, fontWeight: '700' },
   departed: { color: '#6B7280', marginTop: 4, fontWeight: '700' },
+  cancellationWarning: { color: '#B3261E', fontSize: 12, marginHorizontal: 10, marginBottom: 8, maxWidth: 140 },
   passengerRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 5, marginLeft: 8 },
   passenger: { color: '#625B71' },
   femaleBadge: { color: '#9D174D', backgroundColor: '#FCE7F3', overflow: 'hidden', paddingHorizontal: 5, borderRadius: 8 },
