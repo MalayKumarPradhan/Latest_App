@@ -25,6 +25,7 @@ import LocationManagementScreen from '../screens/LocationManagementScreen';
 import BusManagementScreen from '../screens/BusManagementScreen';
 import ScheduleManagementScreen from '../screens/ScheduleManagementScreen';
 import DashboardScreen from '../screens/DashboardScreen';
+import ConductorTripScreen from '../screens/ConductorTripScreen';
 import { useAuth } from '../context/AuthContext';
 
 const Stack = createStackNavigator();
@@ -186,6 +187,9 @@ function MainFlow() {
       <Stack.Screen name="BookingSummary" component={BookingSummaryScreen} />
       {['Conductor', 'OperatorAdmin', 'SystemAdmin'].includes(role) && (
         <Stack.Screen name="Dashboard" component={DashboardScreen} />
+      )}
+      {role === 'Conductor' && (
+        <Stack.Screen name="ConductorTrip" component={ConductorTripScreen} />
       )}
       {['OperatorAdmin', 'SystemAdmin'].includes(role) && (
         <Stack.Screen name="ReservationManagement" component={ReservationManagementScreen} />

@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import {
-  fetchBusOptions,
+  fetchConductorSchedules,
+  fetchManagedSchedules,
   fetchManagedReservations,
   fetchManagedUsers,
 } from '../services/api';
@@ -43,11 +44,13 @@ function formatDate(value) {
 }
 
 function serviceKey(item) {
-  return `${item.operator || ''}::${item.route || ''}`;
+  return `${item.operator || item.operatorName || ''}::${item.route || item.routeName || ''}`;
 }
 
 function formatService(item) {
-  return [item.operator, item.route].filter(Boolean).join(' · ') || 'Unknown service';
+  return [item.operator || item.operatorName, item.route || item.routeName]
+    .filter(Boolean)
+    .join(' · ') || 'Unknown service';
 }
 
 function FilterMenu({ label, value, options, onSelect, disabled }) {
@@ -157,13 +160,9 @@ export default function DashboardScreen({ navigation }) {
   const loadDashboard = useCallback(async () => {
     setError('');
     try {
-      let scheduleRequest = Promise.resolve([]);
-      if (isConductor || isSystemAdmin) {
-        scheduleRequest = fetchBusOptions({ date: appliedDate }).catch((requestError) => {
-          if (requestError.response?.status === 404) return [];
-          throw requestError;
-        });
-      }
+      const scheduleRequest = isConductor
+        ? fetchConductorSchedules(appliedDate)
+        : fetchManagedSchedules().then((result) => result.schedules);
 
       const reservationsRequest = isConductor
         ? Promise.resolve([])
@@ -205,10 +204,12 @@ export default function DashboardScreen({ navigation }) {
 
   const scopedSchedules = useMemo(
     () => schedules.filter((schedule) =>
+      (dateKeyFromValue(schedule.departureDateTime) === appliedDate ||
+        schedule.scheduleStatus === 'InTransit') &&
       (!serviceFilter || serviceKey(schedule) === serviceFilter) &&
       (!busFilter || schedule.busNumber === busFilter)
     ),
-    [busFilter, schedules, serviceFilter]
+    [appliedDate, busFilter, schedules, serviceFilter]
   );
   const scopedReservations = useMemo(
     () => reservations.filter((reservation) =>
@@ -258,19 +259,15 @@ export default function DashboardScreen({ navigation }) {
     return groups;
   }, {})).filter((item) => item.value > 0).sort((first, second) => second.value - first.value).slice(0, 5);
 
-  const serviceTripData = isConductor
+  const serviceTripData = scopedSchedules.length
     ? scopedSchedules
-    : scopedSchedules.length
-      ? scopedSchedules
-      : scopedReservations.map((reservation) => ({
-        ...reservation,
-        departureDateTime: reservation.departureDate,
-        route: reservation.route,
-      }));
+    : scopedReservations.map((reservation) => ({
+      ...reservation,
+      departureDateTime: reservation.departureDate,
+      route: reservation.route,
+    }));
   const uniqueBuses = new Set(serviceTripData.map((item) => item.busNumber).filter(Boolean)).size;
-  const visibleTripCount = isConductor || (isSystemAdmin && scopedSchedules.length)
-    ? scopedSchedules.length
-    : new Set(scopedReservations.map((reservation) => reservation.scheduleId)).size;
+  const visibleTripCount = scopedSchedules.length;
 
   const refresh = () => {
     setRefreshing(true);
@@ -321,6 +318,20 @@ export default function DashboardScreen({ navigation }) {
   const scheduleRows = [...scopedSchedules]
     .sort((first, second) => new Date(first.departureDateTime) - new Date(second.departureDateTime))
     .slice(0, 20);
+  const openSeatMap = (schedule) => navigation.navigate('SeatSelection', {
+    selectedBus: {
+      scheduleId: schedule.scheduleId,
+      busId: schedule.busId,
+      operator: schedule.operator || schedule.operatorName,
+      route: schedule.route || schedule.routeName || `${schedule.origin} to ${schedule.destination}`,
+      departure: formatDate(schedule.departureDateTime),
+      departureDateTime: schedule.departureDateTime,
+      type: schedule.busType,
+      price: Number(schedule.baseFare || 0),
+    },
+    travelDate: appliedDate,
+    readOnly: true,
+  });
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -356,16 +367,25 @@ export default function DashboardScreen({ navigation }) {
               {isSystemAdmin
                 ? 'System operations'
                 : isConductor
-                  ? 'Scheduled bus services'
-                  : 'Your reservation activity'}
+                  ? 'Assigned trips'
+                  : 'Fleet operations'}
             </Text>
             <Text variant="bodyMedium" style={styles.heroDescription}>
               {isConductor
-                ? 'This view shows publicly available scheduled services. Conductor-specific assignments, ticket sales, and collections are not currently provided by the API.'
-                : 'Dashboard figures are calculated from live schedules and reservation records returned by the API.'}
+                ? 'Review your assigned trips, record stop progress manually, and issue online walk-in tickets while in transit.'
+                : 'Monitor live fleet schedules, seat occupancy, and reservation activity for your managed operators.'}
             </Text>
           </Card.Content>
         </Card>
+        {isSystemAdmin ? (
+          <Button
+            mode="outlined"
+            icon="git-branch"
+            onPress={() => navigation.navigate('RouteStopManagement', { panel: 'routes' })}
+          >
+            Open route governance
+          </Button>
+        ) : null}
 
         <Card style={styles.filterPanel}>
           <Card.Content>
@@ -439,7 +459,7 @@ export default function DashboardScreen({ navigation }) {
           <>
             <View style={styles.metrics}>
               <MetricCard
-                label={isConductor ? 'Scheduled services' : isSystemAdmin ? 'Scheduled trips' : 'Trips with bookings'}
+                label={isConductor ? 'Assigned trips' : 'Scheduled trips'}
                 value={String(visibleTripCount)}
                 detail={`For ${appliedDate}`}
                 icon="▤"
@@ -483,17 +503,7 @@ export default function DashboardScreen({ navigation }) {
               ) : null}
             </View>
 
-            {isConductor ? (
-              <Card style={styles.noticeCard}>
-                <Card.Content>
-                  <Text variant="titleSmall" style={styles.noticeTitle}>Conductor data scope</Text>
-                  <Text variant="bodySmall" style={styles.noticeText}>
-                    The current system has no conductor-to-trip assignments or ticket-payment records.
-                    These service listings are not a personal shift or sales report.
-                  </Text>
-                </Card.Content>
-              </Card>
-            ) : (
+            {!isConductor ? (
               <View style={styles.charts}>
                 <BarChart
                   title="Bookings by status"
@@ -507,34 +517,58 @@ export default function DashboardScreen({ navigation }) {
                   formatValue={(value) => `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
                 />
               </View>
-            )}
+            ) : null}
 
             <Card style={styles.panel}>
               <Card.Content>
                 <Text variant="titleMedium" style={styles.panelTitle}>
-                  {isConductor ? 'Scheduled services' : 'Recent reservations'}
+                  {isConductor ? 'Your assigned trips' : 'Fleet schedules'}
                 </Text>
                 <Text variant="bodySmall" style={styles.panelSubtitle}>
-                  {isConductor
-                    ? `${scheduleRows.length} service${scheduleRows.length === 1 ? '' : 's'} for ${appliedDate}`
-                    : `Up to ${bookingRows.length} reservation${bookingRows.length === 1 ? '' : 's'} for ${appliedDate}`}
+                  {`${scheduleRows.length} trip${scheduleRows.length === 1 ? '' : 's'} for ${appliedDate}`}
                 </Text>
-                {isConductor ? (
-                  scheduleRows.length ? scheduleRows.map((schedule) => (
+                {scheduleRows.length ? scheduleRows.map((schedule) => (
                     <View key={schedule.scheduleId} style={styles.record}>
                       <View style={styles.recordMain}>
-                        <Text variant="titleSmall" style={styles.recordTitle}>{schedule.route}</Text>
-                        <Text variant="bodySmall" style={styles.recordSubtitle}>
-                          {schedule.operator} · {schedule.busNumber} · {formatDate(schedule.departureDateTime)}
+                        <Text variant="titleSmall" style={styles.recordTitle}>
+                          {schedule.route || schedule.routeName || `${schedule.origin} to ${schedule.destination}`}
                         </Text>
+                        <Text variant="bodySmall" style={styles.recordSubtitle}>
+                          {(schedule.operator || schedule.operatorName)} · {schedule.busNumber} · {formatDate(schedule.departureDateTime)}
+                        </Text>
+                        {schedule.currentStopName ? (
+                          <Text variant="bodySmall" style={styles.recordSubtitle}>Current stop: {schedule.currentStopName}</Text>
+                        ) : null}
                       </View>
-                      <Text variant="labelMedium" style={styles.recordAmount}>
-                        {Number(schedule.seatsLeft || 0)} seats · ₹{Number(schedule.price || 0).toLocaleString('en-IN')}
-                      </Text>
+                      <View style={styles.recordStatus}>
+                        <Text variant="labelSmall" style={styles.recordAmount}>{schedule.scheduleStatus}</Text>
+                        <Text variant="labelMedium" style={styles.recordAmount}>
+                          {Number(schedule.seatsLeft || 0)} seats left
+                        </Text>
+                        <Button
+                          compact
+                          mode="outlined"
+                          disabled={!isConductor && schedule.scheduleStatus === 'Cancelled'}
+                          onPress={() => (isConductor
+                            ? navigation.navigate('ConductorTrip', { scheduleId: schedule.scheduleId })
+                            : openSeatMap(schedule))}
+                        >
+                          {isConductor ? 'Trip operations' : 'Seat map'}
+                        </Button>
+                      </View>
                     </View>
-                  )) : <Text variant="bodyMedium" style={styles.emptyText}>No scheduled services match these filters.</Text>
-                ) : (
-                  bookingRows.length ? bookingRows.map((reservation) => (
+                  )) : <Text variant="bodyMedium" style={styles.emptyText}>No schedules match these filters.</Text>}
+              </Card.Content>
+            </Card>
+
+            {!isConductor ? (
+              <Card style={styles.panel}>
+                <Card.Content>
+                  <Text variant="titleMedium" style={styles.panelTitle}>Recent reservations</Text>
+                  <Text variant="bodySmall" style={styles.panelSubtitle}>
+                    {`Up to ${bookingRows.length} reservation${bookingRows.length === 1 ? '' : 's'} for ${appliedDate}`}
+                  </Text>
+                  {bookingRows.length ? bookingRows.map((reservation) => (
                     <View key={reservation.id} style={styles.record}>
                       <View style={styles.recordMain}>
                         <Text variant="titleSmall" style={styles.recordTitle}>{reservation.route}</Text>
@@ -544,6 +578,11 @@ export default function DashboardScreen({ navigation }) {
                         <Text variant="bodySmall" style={styles.recordSubtitle}>
                           PNR {reservation.pnr} · {reservation.seats.length} seat(s)
                         </Text>
+                        {reservation.bookingSource === 'CONDUCTOR' ? (
+                          <Text variant="bodySmall" style={styles.recordSubtitle}>
+                            Walk-in · {reservation.collectedPaymentMethod} recorded
+                          </Text>
+                        ) : null}
                       </View>
                       <View style={styles.recordStatus}>
                         <Text
@@ -557,10 +596,10 @@ export default function DashboardScreen({ navigation }) {
                         </Text>
                       </View>
                     </View>
-                  )) : <Text variant="bodyMedium" style={styles.emptyText}>No reservations match these filters.</Text>
-                )}
-              </Card.Content>
-            </Card>
+                  )) : <Text variant="bodyMedium" style={styles.emptyText}>No reservations match these filters.</Text>}
+                </Card.Content>
+              </Card>
+            ) : null}
           </>
         )}
       </ScrollView>

@@ -117,6 +117,11 @@ function ReservationTableRow({
         <TableCell width={150}>
           <Text variant="labelLarge" style={styles.tablePrimary}>{reservation.pnr}</Text>
           <Text variant="bodySmall" style={styles.tableMuted}>Schedule {reservation.scheduleId}</Text>
+          {reservation.bookingSource === 'CONDUCTOR' ? (
+            <Text variant="labelSmall" style={styles.tableMuted}>
+              Walk-in · {reservation.collectedPaymentMethod} recorded by {reservation.issuedBy || 'conductor'}
+            </Text>
+          ) : null}
         </TableCell>
         <TableCell width={150}>
           <Text
@@ -480,7 +485,7 @@ export default function ReservationManagementScreen({ navigation }) {
 
   const exportReservations = async () => {
     const columns = [
-      'Status', 'PNR', 'Operator', 'Bus Number', 'Route', 'Journey Date',
+      'Status', 'PNR', 'Booking Source', 'Collection Method', 'Issued By', 'Operator', 'Bus Number', 'Route', 'Journey Date',
       'Departure Time', 'Seat Count', 'Seats', 'Passengers', 'Amount',
       'Booking Created', 'Cancellation Reason', 'Cancelled By', 'Cancelled At',
     ];
@@ -489,6 +494,9 @@ export default function ReservationManagementScreen({ navigation }) {
       return [
         reservation.status,
         reservation.pnr,
+        reservation.bookingSource || 'PASSENGER',
+        reservation.collectedPaymentMethod || '',
+        reservation.issuedBy || '',
         reservation.operator,
         reservation.busNumber,
         reservation.route,
@@ -905,6 +913,11 @@ export default function ReservationManagementScreen({ navigation }) {
                             <Text variant="bodySmall" style={styles.tableMuted}>
                               Schedule {reservation.scheduleId} · {reservation.operator} · Bus {reservation.busNumber}
                             </Text>
+                            {reservation.bookingSource === 'CONDUCTOR' ? (
+                              <Text variant="labelSmall" style={styles.tableMuted}>
+                                Walk-in · {reservation.collectedPaymentMethod} recorded by {reservation.issuedBy || 'conductor'}
+                              </Text>
+                            ) : null}
                           </View>
                           <Text
                             variant="labelMedium"
@@ -1023,6 +1036,14 @@ export default function ReservationManagementScreen({ navigation }) {
                     <View style={styles.detailsGroup}>
                       <Text variant="labelSmall" style={styles.detailsLabel}>ROUTE</Text>
                       <Text variant="bodyLarge" style={styles.detailsValue}>{reservationToView.route}</Text>
+                    </View>
+                    <View style={styles.detailsGroup}>
+                      <Text variant="labelSmall" style={styles.detailsLabel}>BOOKING / COLLECTION</Text>
+                      <Text variant="bodyMedium" style={styles.detailsValue}>
+                        {reservationToView.bookingSource === 'CONDUCTOR'
+                          ? `Walk-in · ${reservationToView.collectedPaymentMethod} recorded as collected by ${reservationToView.issuedBy || 'conductor'}`
+                          : 'Passenger booking'}
+                      </Text>
                     </View>
                     <View style={styles.detailsPair}>
                       <View style={[styles.detailsGroup, styles.detailsPairItem]}>

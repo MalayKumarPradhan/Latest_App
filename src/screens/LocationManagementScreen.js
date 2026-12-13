@@ -324,6 +324,15 @@ export default function LocationManagementScreen({ navigation, route }) {
     }
   };
 
+  const returnToRouteDirectory = () => {
+    setSelectedRoute(null);
+    setWaypoints([]);
+    setEditingStopId(null);
+    setRouteLocationId(null);
+    setRouteLocationSearch('');
+    setLocationMenuVisible(false);
+  };
+
   const saveRoute = async () => {
     setError('');
     setMessage('');
@@ -452,6 +461,7 @@ export default function LocationManagementScreen({ navigation, route }) {
               setSelectedRoute(details);
               setWaypoints(details.waypoints);
               await loadData();
+              returnToRouteDirectory();
               setMessage('Route changes submitted. The existing route and scheduled services are updated.');
             } catch (requestError) {
               setError(getRequestError(requestError, 'Could not submit route changes.'));
@@ -885,6 +895,8 @@ export default function LocationManagementScreen({ navigation, route }) {
         </>
         ) : (
         <>
+          {!selectedRoute ? (
+          <>
           <View style={styles.routeToolbar}>
             <Text variant="titleLarge" style={styles.listTitle}>Route directory</Text>
             <ViewModeToggle
@@ -1103,14 +1115,27 @@ export default function LocationManagementScreen({ navigation, route }) {
               ))}
             </View>
           )}
+          </>
+          ) : null}
 
           {selectedRoute ? (
             <>
               <Card style={styles.formCard}>
                 <Card.Content>
-                  <Text variant="titleMedium" style={styles.formTitle}>
-                    {selectedRoute.routeCode} · {selectedRoute.origin} to {selectedRoute.destination}
-                  </Text>
+                  <View style={styles.routeEditorHeader}>
+                    <Text variant="titleMedium" style={[styles.formTitle, styles.routeEditorTitle]}>
+                      {selectedRoute.routeCode} · {selectedRoute.origin} to {selectedRoute.destination}
+                    </Text>
+                    <Button
+                      mode="outlined"
+                      compact
+                      icon="arrow-left"
+                      onPress={returnToRouteDirectory}
+                      disabled={saving}
+                    >
+                      Back to route directory
+                    </Button>
+                  </View>
                   <Text variant="bodySmall" style={styles.locationDetail}>
                     {selectedRoute.routeCategory} · {Number(selectedRoute.distanceKm || 0).toFixed(2)} km ·
                     {' '}{selectedRoute.durationMinutes || 0} min
@@ -1388,6 +1413,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
+  routeEditorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  routeEditorTitle: { flex: 1, marginBottom: 0 },
   submitRouteButton: { marginBottom: 16 },
   formTitle: { fontWeight: '700', marginBottom: 12 },
   cityButton: { marginBottom: 10, borderRadius: 12 },

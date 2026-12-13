@@ -25,7 +25,15 @@
       "expo-sqlite",
       "@react-native-community/datetimepicker",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take a photo of a bus.",
+          "photosPermission": "Allow $(PRODUCT_NAME) to choose a bus image from your photo library.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

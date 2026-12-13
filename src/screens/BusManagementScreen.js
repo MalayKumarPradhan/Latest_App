@@ -26,7 +26,7 @@ const BUS_TYPES = [
 const emptyForm = {
   operatorId: null,
   busNumber: '',
-  busType: 'AC Seater',
+  busType: '',
   totalCapacity: '40',
   hasUpperDeck: false,
   seatsPerRowLeft: '2',
@@ -57,12 +57,14 @@ export default function BusManagementScreen({ navigation }) {
   const [busTypeFilter, setBusTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [viewMode, setViewMode] = useState('list');
+  const [filtersVisible, setFiltersVisible] = useState(false);
   const [operatorMenuVisible, setOperatorMenuVisible] = useState(false);
   const [busTypeMenuVisible, setBusTypeMenuVisible] = useState(false);
   const [driverMenuVisible, setDriverMenuVisible] = useState(false);
   const [filterOperatorMenuVisible, setFilterOperatorMenuVisible] = useState(false);
   const [filterTypeMenuVisible, setFilterTypeMenuVisible] = useState(false);
   const [busImageUri, setBusImageUri] = useState('');
+  const [busImagePreviewUri, setBusImagePreviewUri] = useState('');
   const [imageLoadError, setImageLoadError] = useState(false);
 
   const loadBuses = useCallback(async (showLoader = true) => {
@@ -87,8 +89,7 @@ export default function BusManagementScreen({ navigation }) {
         if (current.operatorId && normalizedOperators.some((operator) =>
           operator.operatorId === Number(current.operatorId)
         )) return current;
-        if (normalizedOperators.length === 0) return { ...current, operatorId: null };
-        return { ...current, operatorId: normalizedOperators[0].operatorId };
+        return { ...current, operatorId: null };
       });
     } catch (requestError) {
       setError(getError(requestError, 'Could not load buses.'));
@@ -104,31 +105,63 @@ export default function BusManagementScreen({ navigation }) {
   const updateField = (field, value) => setForm((current) => ({ ...current, [field]: value }));
 
   const chooseBusImage = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setError('Allow photo library access to upload a bus image.');
-      return;
+    setError('');
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setError('Allow photo library access to choose a bus image.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [16, 9],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const asset = result.assets[0];
+        setBusImageUri(asset.uri);
+        setBusImagePreviewUri('');
+        setImageLoadError(false);
+      }
+    } catch (requestError) {
+      setError(getError(requestError, 'Could not open the photo library.'));
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [16, 9],
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets?.[0]?.uri) {
-      setBusImageUri(result.assets[0].uri);
-      setImageLoadError(false);
-      setError('');
+  };
+
+  const captureBusImage = async () => {
+    setError('');
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setError('Allow camera access to take a bus photo.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [16, 9],
+        quality: 0.8,
+        base64: true,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const asset = result.assets[0];
+        setBusImageUri(asset.uri);
+        setBusImagePreviewUri(asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : '');
+        setImageLoadError(false);
+      }
+    } catch (requestError) {
+      setError(getError(requestError, 'Could not open the camera.'));
     }
   };
 
   const resetForm = () => {
-    setForm({
-      ...emptyForm,
-      operatorId: operators.length ? operators[0].operatorId : null,
-    });
+    setForm({ ...emptyForm });
     setEditingId(null);
     setBusImageUri('');
+    setBusImagePreviewUri('');
     setImageLoadError(false);
     setMessage('');
   };
@@ -164,6 +197,7 @@ export default function BusManagementScreen({ navigation }) {
       isActive: Boolean(bus.isActive),
     });
     setBusImageUri('');
+    setBusImagePreviewUri('');
     setImageLoadError(false);
   };
 
@@ -174,8 +208,9 @@ export default function BusManagementScreen({ navigation }) {
     const seatsPerRowLeft = Number(form.seatsPerRowLeft);
     const seatsPerRowRight = Number(form.seatsPerRowRight);
     const seatRowCount = Number(form.seatRowCount);
-    if (!form.operatorId || !form.busNumber.trim() || !Number.isInteger(totalCapacity) || totalCapacity < 1) {
-      setError('Choose an operator, enter a bus number, and enter a valid capacity.');
+    if (!form.operatorId || !form.busNumber.trim() || !form.busType ||
+      !Number.isInteger(totalCapacity) || totalCapacity < 1) {
+      setError('Choose an operator and bus type, enter a bus number, and enter a valid capacity.');
       return;
     }
     if (!/^\d+$/.test(form.seatRowCount) || seatRowCount < 1 || seatRowCount > 15) {
@@ -262,7 +297,7 @@ export default function BusManagementScreen({ navigation }) {
 
   const selectedOperator = operators.find((operator) => operator.operatorId === form.operatorId);
   const selectedFilterOperator = operators.find((operator) => operator.operatorId === operatorFilter);
-  const imagePreviewUri = busImageUri || form.busImageUrl.trim();
+  const imagePreviewUri = busImagePreviewUri || busImageUri || form.busImageUrl.trim();
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -308,7 +343,7 @@ export default function BusManagementScreen({ navigation }) {
               mode="outlined" style={styles.input} />
             <Menu visible={busTypeMenuVisible} onDismiss={() => setBusTypeMenuVisible(false)}
               anchor={<Button mode="outlined" icon="chevron-down" onPress={() => setBusTypeMenuVisible(true)} style={styles.fieldButton}>
-                {form.busType}
+                {form.busType || 'Select bus type'}
               </Button>}>
               {BUS_TYPES.map((type) => (
                 <Menu.Item key={type} title={type}
@@ -358,14 +393,24 @@ export default function BusManagementScreen({ navigation }) {
                 </View>
               </RadioButton.Group>
             </View>
-            <Button
-              mode="outlined"
-              icon="image-plus"
-              onPress={chooseBusImage}
-              style={styles.fieldButton}
-            >
-              {busImageUri || form.busImageUrl ? 'Change bus image' : 'Upload bus image'}
-            </Button>
+            <View style={styles.imageActions}>
+              <Button
+                mode="outlined"
+                icon="camera-outline"
+                onPress={captureBusImage}
+                style={styles.imageAction}
+              >
+                Take photo
+              </Button>
+              <Button
+                mode="outlined"
+                icon="image-plus"
+                onPress={chooseBusImage}
+                style={styles.imageAction}
+              >
+                Choose photo
+              </Button>
+            </View>
             <View style={styles.imagePreviewSection}>
               <Text variant="labelMedium" style={styles.imagePreviewLabel}>Bus image preview</Text>
               {imagePreviewUri && !imageLoadError ? (
@@ -394,6 +439,35 @@ export default function BusManagementScreen({ navigation }) {
         </Card>
         ) : (
         <>
+        <View style={styles.listHeader}>
+          <Text variant="titleLarge" style={styles.listTitle}>Bus records</Text>
+          <Button
+            mode="contained"
+            icon="plus"
+            onPress={openAddForm}
+            disabled={loading || saving}
+          >
+            Add new bus
+          </Button>
+        </View>
+        <View style={styles.listActions}>
+          <Button
+            mode="outlined"
+            icon="filter-outline"
+            onPress={() => setFiltersVisible((visible) => !visible)}
+            accessibilityLabel={filtersVisible ? 'Hide bus filters' : 'Show bus filters'}
+          >
+            {filtersVisible ? 'Hide filters' : 'Filter buses'}
+          </Button>
+            <Button mode="outlined" icon="account-group-outline" onPress={() => navigation.navigate('ConductorManagement')}>
+              Manage conductors
+            </Button>
+            <ViewModeToggle
+              mode={viewMode}
+              onToggle={() => setViewMode((current) => current === 'table' ? 'list' : 'table')}
+            />
+        </View>
+        {filtersVisible ? (
         <Card style={styles.filterCard}>
           <Card.Content>
             <Text variant="titleMedium" style={styles.sectionTitle}>Filter buses</Text>
@@ -431,27 +505,7 @@ export default function BusManagementScreen({ navigation }) {
             </View>
           </Card.Content>
         </Card>
-
-        <View style={styles.listHeader}>
-          <Text variant="titleLarge" style={styles.listTitle}>Bus records</Text>
-          <View style={styles.listActions}>
-            <Button mode="outlined" icon="account-group-outline" onPress={() => navigation.navigate('ConductorManagement')}>
-              Manage conductors
-            </Button>
-            <ViewModeToggle
-              mode={viewMode}
-              onToggle={() => setViewMode((current) => current === 'table' ? 'list' : 'table')}
-            />
-            <Button
-              mode="contained"
-              icon="plus"
-              onPress={openAddForm}
-              disabled={loading || saving}
-            >
-              Add new bus
-            </Button>
-          </View>
-        </View>
+        ) : null}
         {loading ? (
           <ActivityIndicator size="large" color="#6750A4" style={styles.loader} />
         ) : filteredBuses.length === 0 ? (
@@ -579,6 +633,8 @@ const styles = StyleSheet.create({
   },
   radioRow: { flexDirection: 'row', alignItems: 'center' },
   radioOption: { flexDirection: 'row', alignItems: 'center', marginLeft: 4 },
+  imageActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  imageAction: { flexGrow: 1 },
   imagePreviewSection: { marginBottom: 10 },
   imagePreviewLabel: { color: '#625B71', marginBottom: 6 },
   preview: { width: '100%', height: 180, borderRadius: 12, backgroundColor: '#E7E0EC' },

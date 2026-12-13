@@ -11,7 +11,12 @@ import { Button, Card, IconButton, SegmentedButtons, Text } from 'react-native-p
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import BusTripDetailsView from './BusTripDetailsView';
-import { fetchScheduleDetails, fetchScheduleSeats } from '../services/api';
+import {
+  fetchManagedScheduleDetails,
+  fetchManagedScheduleSeats,
+  fetchScheduleDetails,
+  fetchScheduleSeats,
+} from '../services/api';
 
 const PASSENGER_GENDERS = [
   { value: 'Female', label: 'Female' },
@@ -85,7 +90,9 @@ export default function SeatSelectionScreen({ navigation, route }) {
     setDetailsLoading(true);
     setDetailsError('');
     try {
-      const details = await fetchScheduleDetails(selectedBus?.scheduleId);
+      const details = readOnly
+        ? await fetchManagedScheduleDetails(selectedBus?.scheduleId)
+        : await fetchScheduleDetails(selectedBus?.scheduleId);
       setTripDetails(details);
       setSelectedBoardingPoint((current) => current || details.route.stops[0] || null);
       setSelectedDroppingPoint((current) =>
@@ -100,14 +107,16 @@ export default function SeatSelectionScreen({ navigation, route }) {
     } finally {
       setDetailsLoading(false);
     }
-  }, [selectedBus?.scheduleId]);
+  }, [readOnly, selectedBus?.scheduleId]);
 
   const loadSeatMap = useCallback(async (initialLoad = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
     if (initialLoad) setLoading(true);
     try {
-      const result = await fetchScheduleSeats(selectedBus?.scheduleId);
+      const result = readOnly
+        ? await fetchManagedScheduleSeats(selectedBus?.scheduleId)
+        : await fetchScheduleSeats(selectedBus?.scheduleId);
       setSeatMap(result);
       setError('');
       setAvailabilityNotice('');
@@ -122,7 +131,7 @@ export default function SeatSelectionScreen({ navigation, route }) {
       if (initialLoad) setLoading(false);
       requestInFlight.current = false;
     }
-  }, [selectedBus?.scheduleId]);
+  }, [readOnly, selectedBus?.scheduleId]);
 
   useEffect(() => {
     setSelectedSeatIds(new Set());

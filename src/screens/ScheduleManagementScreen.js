@@ -23,6 +23,28 @@ function toLocalInput(value) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
+function getLocalDateKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function getDateBoundKey(value) {
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  return '';
+}
+
+function isConductorAvailableForJourney(conductor, departure, arrival) {
+  const departureDate = getLocalDateKey(departure);
+  const arrivalDate = getLocalDateKey(arrival);
+  if (!departureDate || !arrivalDate) return false;
+  const startDate = getDateBoundKey(conductor.assignmentStartDate);
+  const endDate = getDateBoundKey(conductor.assignmentEndDate);
+  return (!startDate || departureDate >= startDate) &&
+    (!endDate || arrivalDate <= endDate);
+}
+
 function dateFromLocalInput(value) {
   if (!value) return null;
   const date = new Date(value);
@@ -192,6 +214,7 @@ export default function ScheduleManagementScreen({ navigation }) {
   const [operatorFilter, setOperatorFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(0);
   const [viewMode, setViewMode] = useState('list');
+  const [filtersVisible, setFiltersVisible] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
   const [routeMenuVisible, setRouteMenuVisible] = useState(false);
   const [busMenuVisible, setBusMenuVisible] = useState(false);
@@ -316,6 +339,11 @@ export default function ScheduleManagementScreen({ navigation }) {
       setError('Select a route and bus, then enter departure and arrival times.');
       return;
     }
+    if (assignedConductorId &&
+      !availableConductors.some((conductor) => String(conductor.id) === assignedConductorId)) {
+      setError("The selected conductor is not assigned to this bus or is outside the conductor's assignment dates.");
+      return;
+    }
     if (!baseFare.trim() || !Number.isSafeInteger(fare) || fare < 0) {
       setError('Enter a non-negative whole-number base fare.');
       return;
@@ -388,6 +416,7 @@ export default function ScheduleManagementScreen({ navigation }) {
   };
 
   const selectedRoute = routes.find((route) => route.routeId === routeId);
+  const availableBuses = useMemo(() => (selectedRoute ? buses : []), [buses, selectedRoute]);
   const selectedBus = buses.find((bus) => Number(bus.busId) === Number(busId));
   const selectedBusId = selectedBus?.busId;
   const selectedOperatorId = selectedBus?.operatorId;
@@ -436,12 +465,14 @@ export default function ScheduleManagementScreen({ navigation }) {
   }, [selectedBusId, selectedOperatorId, selectedOperatorName, user?.role, conductorReloadKey]);
 
   const availableConductors = useMemo(() => conductors.filter((conductor) =>
-    conductor.isActive && (
+    conductor.isActive &&
+    Number(conductor.busId) === Number(selectedBusId) && (
       Number.isSafeInteger(Number(selectedOperatorId)) && Number(selectedOperatorId) > 0
         ? Number(conductor.operatorId) === Number(selectedOperatorId)
         : conductor.operatorName?.trim().toLocaleLowerCase() === selectedOperatorName?.trim().toLocaleLowerCase()
-    )
-  ), [conductors, selectedOperatorId, selectedOperatorName]);
+    ) &&
+    isConductorAvailableForJourney(conductor, departure, arrival)
+  ), [arrival, conductors, departure, selectedBusId, selectedOperatorId, selectedOperatorName]);
   const selectedConductor = conductors.find((conductor) =>
     String(conductor.id) === assignedConductorId
   );
@@ -575,15 +606,25 @@ export default function ScheduleManagementScreen({ navigation }) {
               </Button>}>
               {routes.map((route) => (
                 <Menu.Item key={route.routeId} title={`${route.routeCode} · ${route.origin} → ${route.destination}`}
-                  onPress={() => { setRouteId(route.routeId); setRouteMenuVisible(false); }} />
+                  onPress={() => {
+                    setRouteId(route.routeId);
+                    setBusId(null);
+                    setAssignedConductorId('');
+                    setConductorMenuVisible(false);
+                    setRouteMenuVisible(false);
+                  }} />
               ))}
             </Menu>
             <Menu visible={busMenuVisible} onDismiss={() => setBusMenuVisible(false)}
               anchor={<Button mode="outlined" icon="chevron-down" onPress={() => setBusMenuVisible(true)}
-                style={styles.fieldButton} disabled={!buses.length}>
-                {selectedBus ? `${selectedBus.busNumber} · ${selectedBus.operatorName}` : 'Select bus'}
+                style={styles.fieldButton} disabled={!selectedRoute || !availableBuses.length}>
+                {!selectedRoute
+                  ? 'Select route first'
+                  : selectedBus
+                    ? `${selectedBus.busNumber} · ${selectedBus.operatorName}`
+                    : availableBuses.length ? 'Select bus' : 'No buses available'}
               </Button>}>
-              {buses.map((bus) => (
+              {availableBuses.map((bus) => (
                 <Menu.Item key={bus.busId} title={`${bus.busNumber} · ${bus.operatorName} · ${bus.busType}`}
                   onPress={() => {
                     setBusId(bus.busId);
@@ -592,9 +633,15 @@ export default function ScheduleManagementScreen({ navigation }) {
                   }} />
               ))}
             </Menu>
-            <Text variant="labelMedium" style={styles.fieldLabel}>Assigned conductor (optional)</Text>
+            <Text variant="labelMedium" style={styles.fieldLabel}>
+              {selectedBus
+                ? `Assigned conductor · ${selectedBus.operatorName} (optional)`
+                : 'Assigned conductor (optional)'}
+            </Text>
             {!selectedBus ? (
-              <Text variant="bodySmall" style={styles.formHint}>Choose a bus to see its available conductors.</Text>
+              <Text variant="bodySmall" style={styles.formHint}>
+                Select a route and bus to load active conductors assigned to that bus and available for these journey dates.
+              </Text>
             ) : conductorsLoading ? (
               <View style={styles.conductorLoading}>
                 <ActivityIndicator size="small" color="#6750A4" />
@@ -641,7 +688,7 @@ export default function ScheduleManagementScreen({ navigation }) {
             ) : (
               <View style={styles.conductorMessage}>
                 <Text variant="bodySmall" style={styles.formHint}>
-                  No active conductors are assigned to this operator.
+                  No active conductors assigned to bus {selectedBus.busNumber} are available for this journey's dates. Check the conductor's assignment date range on the Manage conductors page.
                   {selectedConductor ? ` Current assignment: ${selectedConductor.name}.` : ''}
                 </Text>
                 {assignedConductorId ? (
@@ -721,25 +768,40 @@ export default function ScheduleManagementScreen({ navigation }) {
         <Card style={styles.filtersCard}>
           <Card.Content>
             <View style={styles.filterHeader}>
-              <View style={styles.filterTitle}>
-                <IconButton icon="filter-variant" size={20} disabled style={styles.filterIcon} />
-                <Text variant="titleSmall" style={styles.filterHeading}>Filter journeys</Text>
-              </View>
               <Button
                 compact
                 mode="text"
-                disabled={!statusFilter && !dateFilter && !busFilter && !routeFilter && !operatorFilter}
-                onPress={() => {
-                  setStatusFilter('');
-                  setDateFilter('');
-                  setBusFilter('');
-                  setRouteFilter('');
-                  setOperatorFilter('');
-                }}
+                icon="filter-variant"
+                onPress={() => setFiltersVisible((visible) => !visible)}
+                accessibilityLabel={filtersVisible ? 'Collapse journey filters' : 'Expand journey filters'}
               >
-                Clear filters
+                Filter journeys
               </Button>
+              <View style={styles.filterHeaderActions}>
+                {filtersVisible ? (
+                  <Button
+                    compact
+                    mode="text"
+                    disabled={!statusFilter && !dateFilter && !busFilter && !routeFilter && !operatorFilter}
+                    onPress={() => {
+                      setStatusFilter('');
+                      setDateFilter('');
+                      setBusFilter('');
+                      setRouteFilter('');
+                      setOperatorFilter('');
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : null}
+                <IconButton
+                  icon={filtersVisible ? 'chevron-up' : 'chevron-down'}
+                  onPress={() => setFiltersVisible((visible) => !visible)}
+                  accessibilityLabel={filtersVisible ? 'Collapse journey filters' : 'Expand journey filters'}
+                />
+              </View>
             </View>
+            {filtersVisible ? (
             <View style={styles.filterControls}>
               <ScheduleFilterMenu
                 label="Status"
@@ -782,6 +844,7 @@ export default function ScheduleManagementScreen({ navigation }) {
                 onSelect={setOperatorFilter}
               />
             </View>
+            ) : null}
           </Card.Content>
         </Card>
         {loading ? <ActivityIndicator size="large" color="#6750A4" style={styles.loader} /> :
@@ -936,9 +999,7 @@ const styles = StyleSheet.create({
   resultsSummary: { color: '#625B71', marginTop: 3 },
   filtersCard: { backgroundColor: '#FFFBFE', borderColor: '#E8E3EF', borderRadius: 16, borderWidth: 1, marginBottom: 14, elevation: 1 },
   filterHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  filterTitle: { alignItems: 'center', flexDirection: 'row' },
-  filterIcon: { margin: 0, marginRight: 6 },
-  filterHeading: { color: '#1D1B20', fontWeight: '700' },
+  filterHeaderActions: { alignItems: 'center', flexDirection: 'row' },
   filterControls: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   fieldLabel: { color: '#49454F', marginBottom: 6 },
   formHint: { color: '#625B71', marginBottom: 10 },

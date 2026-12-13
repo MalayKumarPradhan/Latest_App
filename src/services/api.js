@@ -349,6 +349,90 @@ export async function fetchScheduleSeats(scheduleId, layout = {}) {
   return response.data;
 }
 
+export async function fetchManagedScheduleSeats(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid schedule is required to load its seats.');
+  }
+  const response = await api.get(`/admin/schedules/${scheduleId}/seats`);
+  if (!Array.isArray(response.data?.rows) || !Number.isFinite(Number(response.data?.price))) {
+    throw new Error('The schedule management seat service returned an invalid response.');
+  }
+  return response.data;
+}
+
+export async function fetchConductorScheduleSeats(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid assigned trip is required to load its seats.');
+  }
+  const response = await api.get(`/conductor/schedules/${scheduleId}/seats`);
+  if (!Array.isArray(response.data?.rows) || !Number.isFinite(Number(response.data?.price))) {
+    throw new Error('The conductor seat service returned an invalid response.');
+  }
+  return response.data;
+}
+
+export async function fetchConductorSchedules(date) {
+  const response = await api.get('/conductor/schedules', { params: date ? { date } : {} });
+  if (!Array.isArray(response.data) || response.data.some((schedule) =>
+    !Number.isSafeInteger(Number(schedule.scheduleId)) ||
+    typeof schedule.scheduleStatus !== 'string' ||
+    typeof schedule.route !== 'string'
+  )) {
+    throw new Error('The assigned trips service returned an invalid response.');
+  }
+  return response.data;
+}
+
+export async function fetchConductorScheduleDetails(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid assigned trip is required.');
+  }
+  const response = await api.get(`/conductor/schedules/${scheduleId}`);
+  if (!Array.isArray(response.data?.stops) ||
+    !Number.isSafeInteger(Number(response.data?.routeId)) ||
+    !Number.isFinite(Number(response.data?.routeDistanceKm))) {
+    throw new Error('The assigned trip details service returned an invalid response.');
+  }
+  return response.data;
+}
+
+export async function startConductorTrip(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid assigned trip is required.');
+  }
+  const response = await api.post(`/conductor/schedules/${scheduleId}/start`);
+  return response.data;
+}
+
+export async function markConductorStopReached(scheduleId, stopId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0 ||
+    !Number.isSafeInteger(Number(stopId)) || Number(stopId) <= 0) {
+    throw new Error('A valid trip and route stop are required.');
+  }
+  const response = await api.post(`/conductor/schedules/${scheduleId}/stops`, { stopId });
+  return response.data;
+}
+
+export async function completeConductorTrip(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid assigned trip is required.');
+  }
+  const response = await api.post(`/conductor/schedules/${scheduleId}/complete`);
+  return response.data;
+}
+
+export async function createConductorWalkInTicket(scheduleId, payload) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid assigned trip is required.');
+  }
+  const response = await api.post(`/conductor/schedules/${scheduleId}/walk-in`, payload);
+  if (response.status !== 201 || !response.data?.pnr ||
+    response.data?.status !== 'confirmed' || !Number.isFinite(Number(response.data?.amount))) {
+    throw new Error('The walk-in ticket service did not confirm the ticket.');
+  }
+  return response.data;
+}
+
 export async function fetchScheduleDetails(scheduleId) {
   if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
     throw new Error('A valid schedule is required to load trip details.');
@@ -358,6 +442,19 @@ export async function fetchScheduleDetails(scheduleId) {
   if (!details?.bus || !details?.route || !Array.isArray(details.route.stops) ||
     !details?.rating || !Array.isArray(details.reviews)) {
     throw new Error('The trip details service returned an invalid response.');
+  }
+  return details;
+}
+
+export async function fetchManagedScheduleDetails(scheduleId) {
+  if (!Number.isSafeInteger(Number(scheduleId)) || Number(scheduleId) <= 0) {
+    throw new Error('A valid schedule is required to load trip details.');
+  }
+  const response = await api.get(`/admin/schedules/${scheduleId}/details`);
+  const details = response.data;
+  if (!details?.bus || !details?.route || !Array.isArray(details.route.stops) ||
+    !details?.rating || !Array.isArray(details.reviews)) {
+    throw new Error('The schedule management details service returned an invalid response.');
   }
   return details;
 }
